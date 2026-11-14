@@ -5,6 +5,26 @@
 # part is missing, out of stock or short: change it in the schematic first.
 #
 # The BOM is built from the schematic as output_job.sh does (XML by
+# kicadcli), into a temporary folder (no project file is written). Stock, prices and
+# alternatives come live from the jlcpcb.com parts search.
+#
+# Usage: ./check_jlcpcb_stock.sh [-n BOARDS]
+#   -n BOARDS   boards to assemble (default 5)
+
+PCBNAME=ESP32-BOBOARD-5V
+BOARDS=5
+PYTHON3=$(which python3)
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-n) BOARDS=$2; shift 2 ;;
+		*) echo "Usage: $0 [-n BOARDS]"; exit 2 ;;
+	esac
+done
+
+cd "$(dirname "$0")" || exit 2
+export KILIBPATH=${KILIBPATH:-$HOME/Progetti/RetroBitLab-Library}
+
 # kicadcli (utilities/kicadcli): command line tool for the KiCad 5 schematic
 # (eeschema 5 has no CLI), it makes the XML from the schematic. Installed into
 # $HOME/bin when missing or different from the copy of this project (that
