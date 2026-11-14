@@ -652,6 +652,19 @@ def cmd_sch_export_xml(a):
             o.append(f'        <comment number="{n}" value="{xesc(tbs.get(f"Comment{n}", ""))}"/>')
         o += ['      </title_block>', '    </sheet>']
     o += ['  </design>', '  <components>']
+    # a part without annotation or two parts with the same reference would
+    # give a wrong BOM without any error: stop (multi-unit parts appear once
+    # per unit with the same value and footprint, that is fine)
+    first = {}
+    for path, c, ref, sym in d.comps:
+        if ref.startswith("#"):
+            continue
+        if "?" in ref:
+            sys.exit(f"Error: component '{ref}' in sheet {path} is not annotated")
+        vf = (c.fields.get("Value", ""), c.fields.get("Footprint", ""))
+        if first.setdefault(ref, (path, vf))[1] != vf:
+            sys.exit(f"Error: reference {ref} is used twice ({first[ref][0]}: {first[ref][1][0]}, "
+                     f"{path}: {vf[0]})")
     seen, parts, libs = set(), {}, set()
     for path, c, ref, sym in d.comps:
         if ref.startswith("#") or ref in seen:

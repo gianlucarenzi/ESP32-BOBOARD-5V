@@ -204,18 +204,19 @@ fi
 PCBVER=$1
 PCBNAMEOUT=${PCBNAMEOUT}-v${PCBVER}
 
-# kicadcli: command line tool for the KiCad 5 schematic (eeschema 5 has no
-# CLI). A copy lives in utilities/: if it is not in the PATH, install it into
-# $HOME/bin and add $HOME/bin to the PATH
-if ! command -v kicadcli >/dev/null 2>&1; then
-	echo "kicadcli not found in the PATH: installing it into ${HOME}/bin"
+# kicadcli (utilities/kicadcli): command line tool for the KiCad 5 schematic
+# (eeschema 5 has no CLI), it makes the XML from the schematic. Installed into
+# $HOME/bin when missing or different from the copy of this project (that
+# one stops on parts without annotation), with $HOME/bin added to the PATH
+if ! cmp -s "${LOCAL_UTILS_DIR}/kicadcli" "${HOME}/bin/kicadcli"; then
+	echo "kicadcli: installing the copy of this project into ${HOME}/bin"
 	mkdir -p "${HOME}/bin"
 	install -m 755 "${LOCAL_UTILS_DIR}/kicadcli" "${HOME}/bin/kicadcli" || { echo "ERROR: kicadcli install failed."; exit 1; }
-	case ":${PATH}:" in
-		*":${HOME}/bin:"*) ;;
-		*) export PATH="${HOME}/bin:${PATH}" ;;
-	esac
 fi
+case ":${PATH}:" in
+	*":${HOME}/bin:"*) ;;
+	*) export PATH="${HOME}/bin:${PATH}" ;;
+esac
 
 # The XML netlist that eeschema writes with "Generate Bill of Materials",
 # now made by kicadcli from the schematic
