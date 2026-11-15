@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <export version="D">
   <design>
-    <source>/home/gianluca/Progetti-CVS/ATARI/ESP32-BOBOARD-5V/ESP32-BOBOARD-5V.sch</source>
-    <date>Mon 02 Nov 2026 09:28:14 AM CET</date>
-    <tool>kicadcli 1.1 (KiCad 5 legacy schematic, pcbnew 5)</tool>
+    <source>/home/debian/Progetti/ESP32-BOBOARD-5V/ESP32-BOBOARD-5V.sch</source>
+    <date>Sun 15 Nov 2026 12:12:59 PM CET</date>
+    <tool>kicadcli 1.2 (KiCad 5 legacy schematic, pcbnew 5)</tool>
     <sheet number="1" name="/" tstamps="/">
       <title_block>
         <title>ESP32 BreakoutBoard 5V</title>
@@ -239,11 +239,11 @@
     <comp ref="C10">
       <value>100nF</value>
       <footprint>Capacitor_SMD:C_0805_2012Metric_Pad1.18x1.45mm_HandSolder</footprint>
-      <datasheet>https://www.lcsc.com/datasheet/C840116.pdf</datasheet>
+      <datasheet>https://www.lcsc.com/datasheet/C28233.pdf</datasheet>
       <fields>
-        <field name="LCSC">C840116</field>
+        <field name="LCSC">C28233</field>
       </fields>
-      <libsource lib="CCAP0805" part="100nF" description="100V 100nF X7R ±20% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS"/>
+      <libsource lib="CCAP0805" part="100nF" description="100V 100nF X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS"/>
       <sheetpath names="/" tstamps="/"/>
       <tstamp>68D88C22</tstamp>
     </comp>
@@ -262,9 +262,9 @@
       <value>CREZ08051%</value>
       <footprint>Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder</footprint>
       <fields>
-        <field name="LCSC">C328378</field>
+        <field name="LCSC">C17477</field>
       </fields>
-      <libsource lib="CRES0805" part="CREZ08051%" description="125mW Thick Film Resistor 150V ±100ppm/℃ ±1% 0Ω 0805 Chip Resistor - Surface Mount ROHS"/>
+      <libsource lib="CRES0805" part="CREZ08051%" description="125mW Thick Film Resistor 150V ±1% 0Ω (jumper &lt;50mΩ, 2A) 0805 Chip Resistor - Surface Mount ROHS"/>
       <sheetpath names="/" tstamps="/"/>
       <tstamp>68DBEA28</tstamp>
     </comp>
@@ -272,53 +272,53 @@
       <value>CREZ08051%</value>
       <footprint>Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder</footprint>
       <fields>
-        <field name="LCSC">C328378</field>
+        <field name="LCSC">C17477</field>
       </fields>
-      <libsource lib="CRES0805" part="CREZ08051%" description="125mW Thick Film Resistor 150V ±100ppm/℃ ±1% 0Ω 0805 Chip Resistor - Surface Mount ROHS"/>
+      <libsource lib="CRES0805" part="CREZ08051%" description="125mW Thick Film Resistor 150V ±1% 0Ω (jumper &lt;50mΩ, 2A) 0805 Chip Resistor - Surface Mount ROHS"/>
       <sheetpath names="/" tstamps="/"/>
       <tstamp>68DC29F1</tstamp>
     </comp>
     <comp ref="R2">
       <value>10K</value>
       <footprint>Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder</footprint>
-      <datasheet>https://lcsc.com/datasheet/lcsc_datasheet_2506161110_YAGEO-RC0805FR-0710KL_C84376.pdf</datasheet>
+      <datasheet>https://www.lcsc.com/datasheet/C17414.pdf</datasheet>
       <fields>
-        <field name="LCSC">C84376</field>
+        <field name="LCSC">C17414</field>
       </fields>
-      <libsource lib="CRES0805" part="10K" description="125mW Thick Film Resistor 150V ±100ppm/℃ ±1% 10kΩ 0805 Chip Resistor - Surface Mount ROHS"/>
+      <libsource lib="CRES0805" part="10K" description="125mW Thick Film Resistor 150V ±1% ±100ppm/℃ 10kΩ 0805 Chip Resistor - Surface Mount ROHS"/>
       <sheetpath names="/" tstamps="/"/>
       <tstamp>68DCAAA8</tstamp>
     </comp>
     <comp ref="R1">
       <value>10K</value>
       <footprint>Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder</footprint>
-      <datasheet>https://lcsc.com/datasheet/lcsc_datasheet_2506161110_YAGEO-RC0805FR-0710KL_C84376.pdf</datasheet>
+      <datasheet>https://www.lcsc.com/datasheet/C17414.pdf</datasheet>
       <fields>
-        <field name="LCSC">C84376</field>
+        <field name="LCSC">C17414</field>
       </fields>
-      <libsource lib="CRES0805" part="10K" description="125mW Thick Film Resistor 150V ±100ppm/℃ ±1% 10kΩ 0805 Chip Resistor - Surface Mount ROHS"/>
+      <libsource lib="CRES0805" part="10K" description="125mW Thick Film Resistor 150V ±1% ±100ppm/℃ 10kΩ 0805 Chip Resistor - Surface Mount ROHS"/>
       <sheetpath names="/" tstamps="/"/>
       <tstamp>68DCF130</tstamp>
     </comp>
     <comp ref="R3">
       <value>10K</value>
       <footprint>Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder</footprint>
-      <datasheet>https://lcsc.com/datasheet/lcsc_datasheet_2506161110_YAGEO-RC0805FR-0710KL_C84376.pdf</datasheet>
+      <datasheet>https://www.lcsc.com/datasheet/C17414.pdf</datasheet>
       <fields>
-        <field name="LCSC">C84376</field>
+        <field name="LCSC">C17414</field>
       </fields>
-      <libsource lib="CRES0805" part="10K" description="125mW Thick Film Resistor 150V ±100ppm/℃ ±1% 10kΩ 0805 Chip Resistor - Surface Mount ROHS"/>
+      <libsource lib="CRES0805" part="10K" description="125mW Thick Film Resistor 150V ±1% ±100ppm/℃ 10kΩ 0805 Chip Resistor - Surface Mount ROHS"/>
       <sheetpath names="/" tstamps="/"/>
       <tstamp>68DD2164</tstamp>
     </comp>
     <comp ref="R4">
       <value>10K</value>
       <footprint>Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder</footprint>
-      <datasheet>https://lcsc.com/datasheet/lcsc_datasheet_2506161110_YAGEO-RC0805FR-0710KL_C84376.pdf</datasheet>
+      <datasheet>https://www.lcsc.com/datasheet/C17414.pdf</datasheet>
       <fields>
-        <field name="LCSC">C84376</field>
+        <field name="LCSC">C17414</field>
       </fields>
-      <libsource lib="CRES0805" part="10K" description="125mW Thick Film Resistor 150V ±100ppm/℃ ±1% 10kΩ 0805 Chip Resistor - Surface Mount ROHS"/>
+      <libsource lib="CRES0805" part="10K" description="125mW Thick Film Resistor 150V ±1% ±100ppm/℃ 10kΩ 0805 Chip Resistor - Surface Mount ROHS"/>
       <sheetpath names="/" tstamps="/"/>
       <tstamp>68DD38DD</tstamp>
     </comp>
@@ -335,13 +335,13 @@
   </components>
   <libparts>
     <libpart lib="CCAP0805" part="100nF">
-      <description>100V 100nF X7R ±20% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS</description>
-      <docs>https://www.lcsc.com/datasheet/C840116.pdf</docs>
+      <description>100V 100nF X7R ±10% 0805 Multilayer Ceramic Capacitors MLCC - SMD/SMT ROHS</description>
+      <docs>https://www.lcsc.com/datasheet/C28233.pdf</docs>
       <fields>
         <field name="Reference">C</field>
         <field name="Value">100nF</field>
         <field name="Footprint">Capacitor_SMD:C_0805_2012Metric_Pad1.18x1.45mm_HandSolder</field>
-        <field name="LCSC">C840116</field>
+        <field name="LCSC">C28233</field>
       </fields>
       <pins>
         <pin num="1" name="~" type="passive"/>
@@ -366,14 +366,14 @@
       <aliases>
         <alias>CREZ08051%</alias>
       </aliases>
-      <description>125mW Thick Film Resistor 150V ±100ppm/℃ ±1% 0Ω 0805 Chip Resistor - Surface Mount ROHS</description>
-      <docs>https://www.lcsc.com/datasheet/C328378.pdf?spm=wm.sxq.inf.ggs&amp;lcsc_vid=QAIPVVVVRlJXV1FQQABeBQAAQQNaVFMAR1IIXwYHFlgxVlNfRFFfVlJfTlRXVDsOAxUeFF5JWBYZEEoKFBINSQcJGk4%3D</docs>
+      <description>125mW Thick Film Resistor 150V ±1% 0Ω (jumper &lt;50mΩ, 2A) 0805 Chip Resistor - Surface Mount ROHS</description>
+      <docs>https://www.lcsc.com/datasheet/C17477.pdf</docs>
       <fields>
         <field name="Reference">R</field>
         <field name="Value">0R</field>
         <field name="Footprint">Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder</field>
-        <field name="Datasheet">https://www.lcsc.com/datasheet/C328378.pdf?spm=wm.sxq.inf.ggs&amp;lcsc_vid=QAIPVVVVRlJXV1FQQABeBQAAQQNaVFMAR1IIXwYHFlgxVlNfRFFfVlJfTlRXVDsOAxUeFF5JWBYZEEoKFBINSQcJGk4%3D</field>
-        <field name="LCSC">C328378</field>
+        <field name="Datasheet">https://www.lcsc.com/datasheet/C17477.pdf</field>
+        <field name="LCSC">C17477</field>
       </fields>
       <pins>
         <pin num="1" name="~" type="passive"/>
@@ -381,13 +381,13 @@
       </pins>
     </libpart>
     <libpart lib="CRES0805" part="10K">
-      <description>125mW Thick Film Resistor 150V ±100ppm/℃ ±1% 10kΩ 0805 Chip Resistor - Surface Mount ROHS</description>
-      <docs>https://lcsc.com/datasheet/lcsc_datasheet_2506161110_YAGEO-RC0805FR-0710KL_C84376.pdf</docs>
+      <description>125mW Thick Film Resistor 150V ±1% ±100ppm/℃ 10kΩ 0805 Chip Resistor - Surface Mount ROHS</description>
+      <docs>https://www.lcsc.com/datasheet/C17414.pdf</docs>
       <fields>
         <field name="Reference">R</field>
         <field name="Value">10K</field>
         <field name="Footprint">Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder</field>
-        <field name="LCSC">C84376</field>
+        <field name="LCSC">C17414</field>
       </fields>
       <pins>
         <pin num="1" name="~" type="passive"/>
@@ -603,22 +603,22 @@
   </libparts>
   <libraries>
     <library logical="CCAP0805">
-      <uri>/home/gianluca/Progetti/RetroBitLab-Library/CCAP0805.lib</uri>
+      <uri>/home/debian/Progetti/RetroBitLab-Library/CCAP0805.lib</uri>
     </library>
     <library logical="CRES0805">
-      <uri>/home/gianluca/Progetti/RetroBitLab-Library/CRES0805.lib</uri>
+      <uri>/home/debian/Progetti/RetroBitLab-Library/CRES0805.lib</uri>
     </library>
     <library logical="Connector">
-      <uri>/usr/share/kicad/library/Connector.lib</uri>
+      <uri>/home/debian/.cache/kicad5/library/Connector.lib</uri>
     </library>
     <library logical="Connector_Generic">
-      <uri>/usr/share/kicad/library/Connector_Generic.lib</uri>
+      <uri>/home/debian/.cache/kicad5/library/Connector_Generic.lib</uri>
     </library>
     <library logical="Logic_LevelTranslator">
-      <uri>/usr/share/kicad/library/Logic_LevelTranslator.lib</uri>
+      <uri>/home/debian/.cache/kicad5/library/Logic_LevelTranslator.lib</uri>
     </library>
     <library logical="RetroBitLab">
-      <uri>/home/gianluca/Progetti/RetroBitLab-Library/RetroBitLab.lib</uri>
+      <uri>/home/debian/Progetti/RetroBitLab-Library/RetroBitLab.lib</uri>
     </library>
   </libraries>
   <nets>
