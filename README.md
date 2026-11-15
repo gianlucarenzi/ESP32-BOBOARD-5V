@@ -447,10 +447,10 @@ ESP32-BOBOARD-5V/
 |------------|----------|---------|-----------|
 | **TXS0108EPW** | 3 | TSSOP-20 | C17206 |
 | **100µF Capacitor** | 9 | 0805 | C141660 |
-| **100nF Capacitor** | 1 | 0805 | C840116 |
-| **10kΩ Resistor** | 4 | 0805 | C84376 |
+| **100nF Capacitor** | 1 | 0805 | C28233 |
+| **10kΩ Resistor** | 4 | 0805 | C17414 |
 | **5.1kΩ Resistor** | 2 | 0805 | C27834 |
-| **1% Precision Resistor** | 2 | 0805 | C328378 |
+| **1% Precision Resistor** | 2 | 0805 | C17477 |
 | **Pin Socket 1x15** | 2 | THT | - |
 | **Pin Header 2x16** | 1 | SMD | C6332241 |
 | **USB-C Connector** | 1 | SMD | C3197885 |
