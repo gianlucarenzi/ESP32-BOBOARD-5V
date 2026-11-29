@@ -164,7 +164,7 @@ def draw(title, subtitle, connectors, links, notes, fname):
 
 
 if __name__ == "__main__":
-    draw("6502_monitor - Atari 130XE wiring, breadboard view (env nodemcu-32s)",
+    draw("6502_monitor - Atari 130XE wiring, breadboard view (env atari)",
          "J3 of the ESP32-BOBOARD-5V to the cartridge slot (~CCTL, bus) and the ECI (~D1XX)",
          [(W.CART, "CART", [W.cart_top, W.cart_bot]), (W.ECI, "ECI", [W.eci_top, W.eci_bot])],
          W.ATARI_LINKS, W.ATARI_NOTES, os.path.join(HERE, "breadboard_atari.svg"))

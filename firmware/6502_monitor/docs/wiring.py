@@ -170,7 +170,7 @@ C64_NOTES = [
     "Never connect J3 26 (EN) and 27-28 (+3V3).  Program the ESP32 only disconnected from the computer."]
 
 if __name__ == "__main__":
-    draw("6502_monitor - Atari 130XE wiring (env nodemcu-32s)",
+    draw("6502_monitor - Atari 130XE wiring (env atari)",
          "J3 of the ESP32-BOBOARD-5V to the cartridge slot (~CCTL, bus) and the ECI (~D1XX)",
          [(CART, "CART", 840, 130, [cart_top, cart_bot]), (ECI, "ECI", 840, 590, [eci_top, eci_bot])],
          ATARI_LINKS, ATARI_NOTES, os.path.join(here, "wiring_atari.svg"))

@@ -1,5 +1,37 @@
 # Project Logs & Architectural Decisions
 
+## 2026-11-29: Log Rate Limit, Errors, Queue, `atari` Environment
+
+### Why
+Core 0 copies every log byte into the UART FIFO over the APB bus, which Core 1 also reads `GPIO.in` from; the more Core 0 prints, the more the two can collide.  A higher baud rate does not help (the number of FIFO writes per line is the same, and under a flood Core 0 would write twice as many bytes a second); limiting the lines does.  Whether the collisions matter at all is not measured yet.
+
+### What
+- **Rate limit** (`include/log_limit.h`, plain C): token bucket, `LOG_RATE` = 50 lines/s sustained, `LOG_BURST` = 64 at once, refilled every ms from CCOUNT.  Reserves per class: RAM window only while more than `LOG_RESERVE_RAM` = 16 lines are left, registers (`$D1xx`, IO2) more than `LOG_RESERVE_REG` = 4, latch writes (`$D1FF`) any.  Under a RAM flood the registers and latch writes still get through.  Not logged = counted per class; `LogTask` reports at most once a second (`log rate limit: N accesses not logged (RAM x, regs y, latch z)`).
+- **Errors**, own bucket (`LOG_ERR_RATE` = 10 lines/s, burst 16, so traffic cannot push them out): `LATE_EDGE` (PHI2 fall detected more than `BUS_LATE_EDGE_NS` = 100 ns after the predicted one), `LATE_SEL` (select seen only at the PHI2 rise), `RO_WRITE` (write to `$D1FB-$D1FC` / `$D100-$D1FA` while selected), ring full.  Not errors, by choice: a bank beyond the count (that is how size detection works) and writes while deselected.  The lateness is not in the event: the report line gives the worst case (`worst PHI2 fall detected N ns after the predicted one`).
+- **`LATE_DRIVE` is opt-in** (`-D BUS_TIMING_STATS=1`): read byte on the bus after `BUS_RD_VALID_NS` (Atari 459 ns after PHI2 falls = 559 - 100; C64 389 ns after it rises), plus `worst read drive latency`.  Off by default because the measurement is about a dozen instructions on the very path it measures (see below).
+- **Atari log queue**: the cycles that serve an access only fill a slot of a 4-entry queue (as before they only filled `pend`); the rate limit and the push into the ring run one step per idle bus cycle (step A: rate limit, step B: push), where PHI2 high is free time.  Several consecutive accesses (code running from the window) can overrun the 4 slots: the oldest are lost and counted (`... accesses lost in a burst of consecutive accesses`).  The C64 loop keeps a plain commit at the top of PHI1 (the VIC-II owns that half, plenty of time).
+- **Env renamed**: `nodemcu-32s` -> `atari` in `platformio.ini` (`board = nodemcu-32s` is the PlatformIO board id and stays), READMEs (IT / EN), firmware README, `docs/*.py` and the three SVGs regenerated (only the title text changed).  Older entries of this log keep the old name.
+
+### First attempt, and why it was changed
+The first version ran the rate limit in the PHI2-high phase of the cycle that serves the access.  Counting instructions in the disassembly (not cycles: no hardware) the read path after the outputs are turned on went from 32 to about 71, in a phase that has roughly 190-210 ns left (about 45-50 cycles): it would have overrun the PHI2 fall on every access, delaying the next cycle (worst for back-to-back accesses) and raising `LATE_EDGE` all the time.  The same for putting it in the PHI1 window before the decode (already about 41 instructions for a 48-cycle settle time).  Hence the queue.
+
+### Instruction counts, Atari loop (from `objdump`, default build; instructions, not cycles)
+| path | before | now |
+|---|---|---|
+| PHI1 before the settle wait, previous cycle had an access | 41 (two `memw`) | about 18 |
+| same, no access | about 9 | about 11 |
+| decode, `GPIO.in` load -> `GPIO.out` store (RAM read) | 22 | 22 (assembly untouched) |
+| after the outputs are turned on, driven read | 32 | 38 |
+| idle cycle (not ours) serving the queue | about 20 (estimated, not traced) | about 50-60 (PHI2 high, 67 cycles available) |
+
+No call in the loop but the three `wdt_hal_*` at start (both envs); nothing is read from flash.  Cycles per instruction on the real chip (APB latency!) are still unknown.
+
+### Host test
+The real text of the rate-limit helpers and of the queue (extracted from `main.cpp`) compiled with stubs for the ring, 7 scenarios, all pass: low traffic (30 of 30 logged); RAM flood 10 s, CCOUNT wrapping during the run (547 logged, 548 expected: 48 burst + 500); mixed flood (every register and latch write logged, 201 of 201 and 20 of 20); burst after 5 s idle (48); 1000 consecutive accesses (4 logged + 996 lost = 1000); errors (burst of 16, then 10/s, nothing unaccounted for); an error during a flood is logged.  The test is not in the repo.
+
+### Not verified
+Everything above is from the source, the disassembly and the host test: nothing has run on an Atari or a C64.  In particular the idle-cycle step (about 50-60 instructions in 67 cycles) may overrun PHI2 high a little; that is tolerated up to `BUS_LATE_EDGE_NS` (the PHI1 work is short now) and the worst case is reported, but it is not measured.  Both envs build with and without `BUS_TIMING_STATS`.
+
 ## 2026-11-02: J3 in the Breadboard Drawings
 
 - **J3 drawn as 2x16** (`docs/breadboard.py`): it was a single row of 32 contacts.  Now two rows numbered as the PCB footprint pads (`PinHeader_2x16_P2.54mm_Vertical_SMD`, odd / even: 1 opposite 2 ... 31 opposite 32), seen from the top with pin 1 on the left: odd pins on the lower row, even pins on the upper row.  An even pin's wire leaves sideways by half a column so its vertical run passes between the odd pins; every run stays on the 36 px grid, still off the connector contacts.

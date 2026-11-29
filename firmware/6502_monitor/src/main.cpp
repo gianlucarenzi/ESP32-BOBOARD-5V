@@ -33,7 +33,12 @@
  * - No MPD / EXTSEL: no ROM at $D800, no internal RAM to replace in the I/O
  *   area.
  * - LOG: lock-free ring from the Core 1 bus loop to LogTask on Core 0; prints
- *   latch changes and every access to both pages, selected or not.
+ *   latch changes and every access to both pages, selected or not, up to a
+ *   rate limit (LOG_RATE lines/s sustained, LOG_BURST at once): the busier
+ *   the bus, the less is logged, so that Core 0 touches the UART (and the
+ *   APB bus Core 1 reads GPIO.in from) less.  The RAM window gives way
+ *   first, then the registers, then the latch.  Errors have a bucket of
+ *   their own and are always logged, see "Log Rate Limit".
  *
  * BUS_C64 = 1 (PlatformIO env c64): GeoRAM on the Commodore 64 expansion
  * port instead, see "C64 GeoRAM" below.
@@ -69,6 +74,8 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+
+#include "log_limit.h"
 
 // ---------------------------------------------------------------------------
 // Pin Definitions (NodeMCU DevKit V1 / ESP32-WROOM)
@@ -180,6 +187,31 @@ static_assert(PIN_A6 >= 21 && PIN_A6 <= 27 && PIN_A7 >= 21 && PIN_A7 <= 27,
 #endif
 #ifndef BUS_PHI2_HIGH_MAX_NS
 #define BUS_PHI2_HIGH_MAX_NS 292u
+#endif
+
+// Measure how long the read byte takes to reach the bus and report
+// LATE_DRIVE past a deadline.  Off by default: the measurement itself is a
+// dozen instructions on the path it measures, in a phase of the bus cycle
+// that has little time to spare.  Switch it on to measure, off to run.
+//   Atari: from PHI2 falling, 559 ns cycle (NTSC) - 100 ns data setup;
+//   C64:   from PHI2 rising, ~489 ns PHI2 high (NTSC) - 100 ns data setup.
+#ifndef BUS_TIMING_STATS
+#define BUS_TIMING_STATS 0
+#endif
+#ifndef BUS_RD_VALID_NS
+#if BUS_C64
+#define BUS_RD_VALID_NS 389u
+#else
+#define BUS_RD_VALID_NS 459u
+#endif
+#endif
+
+// Atari: PHI2 falling edge seen later than predicted by more than this is
+// reported as LATE_EDGE.  The PHI1 work before the address decode is short
+// (a few dozen cycles of the 48 it may take), so an edge detected up to ~100
+// ns late still leaves the decode sample on time.
+#ifndef BUS_LATE_EDGE_NS
+#define BUS_LATE_EDGE_NS 100u
 #endif
 
 #define CPU_MHZ          (F_CPU / 1000000UL)
@@ -319,14 +351,23 @@ static uint32_t drive_lut[256];
 
 #define EVT_LATCH 0   // select latch change ($D1FF write)
 #define EVT_REG   1   // access to RAM, registers or reserved offsets
+#define EVT_ERR   2   // error: data = ERR_* mask
 
 // flags: bit 0 = write   bit 1 = device selected (EVT_REG) / new latch state
 //        (EVT_LATCH)     bit 2 = byte driven by this device (reads)
 //        bit 3 = the page was the RAM page
+//        bit 4 = EVT_ERR without an access (win / offset not valid)
 #define FL_WRITE  0x01u
 #define FL_SEL    0x02u
 #define FL_DRIVEN 0x04u
 #define FL_RAM    0x08u
+#define FL_NOACC  0x10u
+
+// Errors (bit mask in EVT_ERR data)
+#define ERR_LATE_DRIVE 0x01u  // read byte on the bus after BUS_RD_VALID_NS
+#define ERR_LATE_EDGE  0x02u  // PHI2 fall seen after the predicted time (Atari)
+#define ERR_LATE_SEL   0x04u  // select seen only at the PHI2 rise (Atari)
+#define ERR_RO_WRITE   0x08u  // write to count / reserved offset while selected
 
 typedef struct {
     uint32_t cyc_lo;  // timestamp: 64-bit Core 1 CCOUNT since the bus loop started
@@ -588,6 +629,137 @@ BUS_INLINE void log_push(const LogEvt *src)
     __atomic_store_n(&log_head, h + 1u, __ATOMIC_RELEASE);
 }
 
+// ---------------------------------------------------------------------------
+// Log Rate Limit
+//
+// Core 0 copies every log byte into the UART FIFO through the APB bus, the
+// same bus Core 1 reads GPIO.in from, so the more lines Core 0 prints the
+// more the two can collide.  The bus loop therefore limits what it hands
+// over, with two token buckets (log_limit.h):
+//  - accesses: LOG_RATE lines/s sustained, LOG_BURST at once.  A class may
+//    only take a token while more than its reserve is left: under a flood
+//    the RAM window (reserve LOG_RESERVE_RAM) runs dry first, the registers
+//    ($D1xx / IO2, LOG_RESERVE_REG) next, the latch writes ($D1FF) last.
+//    Low traffic: everything is logged; a burst after a pause is logged in
+//    full up to the reserve.
+//  - errors (ERR_*): LOG_ERR_RATE lines/s, LOG_ERR_BURST at once, their own
+//    bucket: a flood of accesses cannot take their place in the ring.
+// What is not logged is counted; LogTask prints the counts (once a second).
+//
+// The decision is taken in the slack of PHI2 high (Atari) or in PHI1 (C64,
+// where the VIC-II owns the bus half and there is time): never in the Atari
+// PHI1 window before the address decode, which has to stay as short as the
+// plain log_push() it replaces.  Nothing here touches the APB bus: the time
+// is CCOUNT, the state is DRAM written by Core 1 only.
+// ---------------------------------------------------------------------------
+#ifndef LOG_RATE
+#define LOG_RATE 50u            // lines / s, accesses, sustained
+#endif
+#ifndef LOG_BURST
+#define LOG_BURST 64u           // lines at once
+#endif
+#ifndef LOG_RESERVE_RAM
+#define LOG_RESERVE_RAM 16u     // RAM window lines only while > 16 tokens are left
+#endif
+#ifndef LOG_RESERVE_REG
+#define LOG_RESERVE_REG 4u      // register lines only while > 4 tokens are left
+#endif
+#ifndef LOG_ERR_RATE
+#define LOG_ERR_RATE 10u        // lines / s, errors, sustained
+#endif
+#ifndef LOG_ERR_BURST
+#define LOG_ERR_BURST 16u
+#endif
+static_assert(LOG_RATE >= 1u && LOG_ERR_RATE >= 1u, "log rates are lines per second, > 0");
+static_assert(LOG_RESERVE_REG < LOG_RESERVE_RAM && LOG_RESERVE_RAM < LOG_BURST,
+              "reserves: registers < RAM window < burst");
+
+#define LOG_TICK_CYCLES  (F_CPU / 1000u)          // buckets are refilled every ms
+#define LOG_PER_TICK     ((LOG_RATE * 65536u + 500u) / 1000u)      // lines << 16
+#define LOG_ERR_PER_TICK ((LOG_ERR_RATE * 65536u + 500u) / 1000u)
+
+#define LOG_CLS_RAM   0   // RAM window ($D5xx, IO1)
+#define LOG_CLS_REG   1   // registers, reserved offsets, other IO2
+#define LOG_CLS_LATCH 2   // write to $D1FF
+#define LOG_CLASSES   3
+
+// Written by the bus loop only (Core 1); LogTask reads the counters.  Plain
+// globals in DRAM, not const: a const table would live in flash.
+static LogTicker log_ticker;
+static LogBucket log_bucket;
+static LogBucket err_bucket;
+static uint32_t  log_reserve[LOG_CLASSES] = {LOG_RESERVE_RAM, LOG_RESERVE_REG, 0u};
+static uint32_t  log_cut[LOG_CLASSES];     // not logged: rate limit, per class
+static uint32_t  log_lost;                 // not logged: queue overrun (Atari)
+static uint32_t  err_cut;                  // errors not logged: rate limit
+static uint32_t  drive_max;                // worst read drive latency (cycles)
+static uint32_t  edge_max;                 // worst PHI2 fall detection lateness (cycles)
+
+BUS_INLINE void log_limit_start(uint32_t now)
+{
+    ticker_init(&log_ticker, now, LOG_TICK_CYCLES);
+    bucket_init(&log_bucket, LOG_BURST);
+    bucket_init(&err_bucket, LOG_ERR_BURST);
+}
+
+// Called every bus cycle, in idle time: refills the buckets once a ms.
+BUS_INLINE void log_limit_tick(uint32_t now)
+{
+    if (ticker_due(&log_ticker, now, LOG_TICK_CYCLES))
+    {
+        bucket_add(&log_bucket, LOG_PER_TICK, LOG_BURST);
+        bucket_add(&err_bucket, LOG_ERR_PER_TICK, LOG_ERR_BURST);
+    }
+}
+
+// Is this access of class `cls` logged?  Counts what is not.
+BUS_INLINE bool log_admit(uint32_t cls)
+{
+    if (bucket_take(&log_bucket, log_reserve[cls]))
+        return true;
+    log_cut[cls]++;
+    return false;
+}
+
+/*
+ * Note an error: build the event into `ev` and mark it pending; it passes
+ * the error bucket later (err_service), in idle time.  `win` < 0: no access.
+ * One error waits at a time: while it does, further ones are counted as not
+ * logged.  How late is not in the event: LogTask reports the worst case
+ * (drive_max, edge_max).  Rare path, never taken in normal operation.
+ */
+BUS_INLINE void err_note(LogEvt *ev, bool *pending, uint32_t mask, int win, uint32_t off,
+                         uint32_t write, uint32_t lo, uint32_t hi)
+{
+    if (*pending)
+    {
+        err_cut++;
+        return;
+    }
+    ev->cyc_lo = lo;
+    ev->cyc_hi = hi;
+    ev->type   = EVT_ERR;
+    ev->win    = (uint8_t)(win < 0 ? 0 : win);
+    ev->offset = (uint8_t)off;
+    ev->data   = (uint8_t)mask;
+    ev->flags  = (uint8_t)((win < 0 ? FL_NOACC : 0u) | (write ? FL_WRITE : 0u));
+    ev->bank   = 0;
+    *pending   = true;
+}
+
+// A pending error goes through the error bucket and into the ring.
+BUS_INLINE void err_service(LogEvt *ev, bool *pending)
+{
+    if (*pending)
+    {
+        if (bucket_take(&err_bucket, 0u))
+            log_push(ev);
+        else
+            err_cut++;
+        *pending = false;
+    }
+}
+
 /*
  * The bus loop runs with interrupts masked, so Core 1 no longer runs the
  * FreeRTOS tick hook that feeds the interrupt watchdog (MWDT1, which checks
@@ -684,14 +856,20 @@ static void IRAM_ATTR MonitorTask(void *pvParameters)
 
     const uint32_t qualify   = NS_TO_CYCLES(IO_QUALIFY_NS);
     const uint32_t wr_sample = NS_TO_CYCLES(BUS_WR_SAMPLE_NS);
+#if BUS_TIMING_STATS
+    const uint32_t rd_valid  = NS_TO_CYCLES(BUS_RD_VALID_NS);
+#endif
 
     uint32_t cyc_hi = 0;
     uint32_t t_prev = cpu_ll_get_cycle_count();
     LogEvt   pend;
     bool     pend_valid = false;
+    LogEvt   err_ev;                      // error waiting for the error bucket
+    bool     err_pending = false;
 
     bus_release();
     gpio_out(0);
+    log_limit_start(t_prev);
 
     bus_int_wdt_disable();
     portDISABLE_INTERRUPTS();
@@ -701,9 +879,14 @@ static void IRAM_ATTR MonitorTask(void *pvParameters)
     for (;;)
     {
         // ---- PHI1: the VIC-II's half; log the previous cycle ---------------
+        // Plenty of time here (the 6510 does not need us before PHI2 rises):
+        // rate limit, then push what passed.
+        log_limit_tick(cpu_ll_get_cycle_count());
+        err_service(&err_ev, &err_pending);
         if (pend_valid)
         {
-            log_push(&pend);
+            if (log_admit(pend.win == WIN_IO1 ? LOG_CLS_RAM : LOG_CLS_REG))
+                log_push(&pend);
             pend_valid = false;
         }
 
@@ -748,6 +931,16 @@ static void IRAM_ATTR MonitorTask(void *pvParameters)
                 const uint8_t v = ram_read32(ram, off);
                 gpio_out(drive_lut[v]);
                 bus_drive_enable();
+#if BUS_TIMING_STATS
+                {
+                    const uint32_t lat = cpu_ll_get_cycle_count() - t_rise;
+                    if (lat > drive_max)
+                        drive_max = lat;
+                    if (lat > rd_valid)
+                        err_note(&err_ev, &err_pending, ERR_LATE_DRIVE, win, off, 0u, t_rise,
+                                 cyc_hi);
+                }
+#endif
                 pend.data  = v;
                 pend.flags = FL_SEL | FL_RAM | FL_DRIVEN;
                 wait_phi2_low();
@@ -789,6 +982,53 @@ static void IRAM_ATTR MonitorTask(void *pvParameters)
     }
 }
 #else
+/*
+ * Atari log queue.  The accesses of the last cycles wait in q[] (4 slots)
+ * and go through the rate limit and into the ring one step per idle bus
+ * cycle (a cycle that is not ours: PHI2 high is then free time), so that the
+ * cycles that serve an access do nothing but fill their slot:
+ *   step A: the oldest access passes the rate limit (log_admit) or is dropped;
+ *   step B: an admitted access is pushed into the ring.
+ * Several accesses in a row (code running from the window) can overrun the
+ * 4 slots: the oldest are lost and counted in log_lost.
+ * `head` = number of accesses queued, `*tail` = number processed.
+ */
+BUS_INLINE uint32_t log_class(const LogEvt *e)
+{
+    if (e->win == WIN_CCTL)
+        return LOG_CLS_RAM;
+    return ((e->flags & FL_WRITE) && e->offset == LATCH_OFFSET) ? LOG_CLS_LATCH : LOG_CLS_REG;
+}
+
+BUS_INLINE void log_service(LogEvt *q, uint32_t head, uint32_t *tail, bool *staged)
+{
+    uint32_t t = *tail;
+    if (head - t > 4u)                      // overrun: the oldest were overwritten
+    {
+        log_lost += head - 4u - t;
+        t        = head - 4u;
+        *staged  = false;
+    }
+    if (head != t)
+    {
+        LogEvt *e = &q[t & 3u];
+        if (!*staged)
+        {
+            if (log_admit(log_class(e)))
+                *staged = true;
+            else
+                t++;
+        }
+        else
+        {
+            log_push(e);
+            t++;
+            *staged = false;
+        }
+    }
+    *tail = t;
+}
+
 static void IRAM_ATTR MonitorTask(void *pvParameters)
 {
     const uint32_t m_rw   = (1UL << PIN_RW);
@@ -799,15 +1039,26 @@ static void IRAM_ATTR MonitorTask(void *pvParameters)
     const uint32_t settle    = NS_TO_CYCLES(BUS_ADDR_SETTLE_NS);
     const uint32_t wr_sample = NS_TO_CYCLES(BUS_WR_SAMPLE_NS);
     const uint32_t phi2_max  = NS_TO_CYCLES(BUS_PHI2_HIGH_MAX_NS);
+#if BUS_TIMING_STATS
+    const uint32_t rd_valid  = NS_TO_CYCLES(BUS_RD_VALID_NS);
+#endif
+    const uint32_t edge_tol  = NS_TO_CYCLES(BUS_LATE_EDGE_NS);
 
     uint32_t cyc_hi = 0;                  // CCOUNT wraps every 2^32 / 240 MHz = 17.9 s
     uint32_t t_prev = cpu_ll_get_cycle_count();
 
-    LogEvt   pend;                        // event of the previous cycle
-    bool     pend_valid = false;
+    LogEvt   q[4];                        // accesses waiting for the rate limit
+    uint32_t q_head = 0;                  // slots filled (the next one is q[q_head & 3])
+    uint32_t q_tail = 0;                  // slots processed
+    bool     staged = false;              // q[q_tail] passed the limit, to be pushed
+    LogEvt  *pend   = &q[0];              // slot of the access of the previous cycle ...
+    bool     pend_valid = false;          // ... if there was one
+    LogEvt   err_ev;                      // error waiting for the error bucket
+    bool     err_pending = false;
 
     bus_release();
     gpio_out(0);
+    log_limit_start(t_prev);
 
     // From here on Core 1 belongs to the bus: no tick, no interrupts.
     bus_int_wdt_disable();
@@ -823,15 +1074,25 @@ static void IRAM_ATTR MonitorTask(void *pvParameters)
         // ---- PHI1: PHI2 has just fallen ------------------------------------
         uint32_t t_fall = cpu_ll_get_cycle_count();
         if ((int32_t)(t_fall - t_fall_max) > 0)
+        {
+            const uint32_t late = t_fall - t_fall_max;
             t_fall = t_fall_max;            // edge seen late: use the prediction
+            if (late > edge_max)
+                edge_max = late;
+            if (late > edge_tol)
+                err_note(&err_ev, &err_pending, ERR_LATE_EDGE, -1, 0u, 0u, t_fall, cyc_hi);
+        }
 
         // 1. Close the previous cycle (releasing an idle bus is harmless).
         bus_release();
 
-        // 2. Log of the previous cycle: short, it fits in the settle time.
+        // 2. The access of the previous cycle is queued: next slot.  Nothing
+        //    else is logged here (the queue is served in idle cycles), so
+        //    this stays short however much traffic there is.
         if (pend_valid)
         {
-            log_push(&pend);
+            q_head++;
+            pend       = &q[q_head & 3u];
             pend_valid = false;
         }
 
@@ -905,12 +1166,21 @@ static void IRAM_ATTR MonitorTask(void *pvParameters)
 
         // 5. Select seen only on the rising edge (PHI2-qualified decode):
         //    take it from that sample and drive late.
+#if BUS_TIMING_STATS
+        uint32_t t_drv = t_rise;            // when D0-D7 were turned on
+#endif
         if (win < 0)
         {
             win = !(s_rise & m_d1xx) ? WIN_D1XX : (!(s_rise & m_cctl) ? WIN_CCTL : -1);
             if (win < 0)
             {
-                wait_phi2_low();            // not our windows
+                // Not our windows: PHI2 high is idle time.  Refill the
+                // buckets and serve the log: one step of the queue, or the
+                // pending error.
+                log_limit_tick(t_rise);
+                err_service(&err_ev, &err_pending);
+                log_service(q, q_head, &q_tail, &staged);
+                wait_phi2_low();
                 continue;
             }
             drive = rd ? dev_read(win, off, &val) : 0;
@@ -918,23 +1188,35 @@ static void IRAM_ATTR MonitorTask(void *pvParameters)
             {
                 gpio_out(drive_lut[val]);
                 bus_drive_enable();
+#if BUS_TIMING_STATS
+                t_drv = cpu_ll_get_cycle_count();
+#endif
             }
+            err_note(&err_ev, &err_pending, ERR_LATE_SEL, win, off, !rd, t_rise, cyc_hi);
         }
 
-        pend.cyc_lo = t_rise;
-        pend.cyc_hi = cyc_hi;
-        pend.win    = (uint8_t)win;
-        pend.offset = (uint8_t)off;
-        pend.bank   = (uint16_t)dev_bank();
-        pend_valid  = true;
+        pend->cyc_lo = t_rise;
+        pend->cyc_hi = cyc_hi;
+        pend->win    = (uint8_t)win;
+        pend->offset = (uint8_t)off;
+        pend->bank   = (uint16_t)dev_bank();
+        pend_valid   = true;
 
         if (rd)
         {
-            pend.type  = EVT_REG;
-            pend.flags = dev_flags(win) | (drive ? FL_DRIVEN : 0u);
+            pend->type  = EVT_REG;
+            pend->flags = dev_flags(win) | (drive ? FL_DRIVEN : 0u);
             if (drive)
             {
-                pend.data = (uint8_t)val;
+                pend->data = (uint8_t)val;
+#if BUS_TIMING_STATS
+                // Read byte on the bus in time?  (measured from PHI2 falling)
+                const uint32_t lat = t_drv - t_fall;
+                if (lat > drive_max)
+                    drive_max = lat;
+                if (lat > rd_valid)
+                    err_note(&err_ev, &err_pending, ERR_LATE_DRIVE, win, off, 0u, t_rise, cyc_hi);
+#endif
                 wait_phi2_low();
             }
             else
@@ -944,7 +1226,7 @@ static void IRAM_ATTR MonitorTask(void *pvParameters)
                 uint32_t last = s_rise, now;
                 while ((now = gpio_in()) & m_phi2)
                     last = now;
-                pend.data = decode_data(last);
+                pend->data = decode_data(last);
             }
         }
         else
@@ -953,10 +1235,10 @@ static void IRAM_ATTR MonitorTask(void *pvParameters)
             //    (valid from t_MDS to 30 ns after PHI2 falls).
             wait_until(t_rise + wr_sample);
             const uint8_t data = decode_data(gpio_in());
-            pend.data = data;
+            pend->data = data;
 
-            pend.type  = EVT_REG;
-            pend.flags = FL_WRITE | dev_flags(win);
+            pend->type  = EVT_REG;
+            pend->flags = FL_WRITE | dev_flags(win);
 
             if (win == WIN_CCTL)
             {
@@ -971,17 +1253,21 @@ static void IRAM_ATTR MonitorTask(void *pvParameters)
                 {
                     dev.sel = sel;
                     dev_map();
-                    pend.type  = EVT_LATCH;
-                    pend.flags = FL_WRITE | (sel ? FL_SEL : 0u);
+                    pend->type  = EVT_LATCH;
+                    pend->flags = FL_WRITE | (sel ? FL_SEL : 0u);
                 }
             }
-            else if (dev.sel && (off == BANK_OFFSET || off == BANK_OFFSET + 1u))
+            else if (dev.sel)
             {
-                dev.regs[off - COUNT_OFFSET] = data;
-                dev_map();
+                if (off == BANK_OFFSET || off == BANK_OFFSET + 1u)
+                {
+                    dev.regs[off - COUNT_OFFSET] = data;
+                    dev_map();
+                }
+                else                        // count or reserved offset
+                    err_note(&err_ev, &err_pending, ERR_RO_WRITE, win, off, 1u, t_rise, cyc_hi);
             }
-            // Anything else: deselected, reserved, read-only or a bank
-            // beyond the count: ignored.
+            // Anything else: deselected, or a bank beyond the count: ignored.
             wait_phi2_low();
         }
     }
@@ -1070,10 +1356,105 @@ static const char *offset_name(uint8_t w, uint8_t off, uint8_t flags, uint16_t b
     return "RESERVED";
 }
 
+// CPU cycles -> ns, for the times the bus loop measures in cycles.
+static unsigned long cycles_to_ns(uint32_t cycles)
+{
+    return (unsigned long)(((uint64_t)cycles * 1000u) / CPU_MHZ);
+}
+
+// One line for an EVT_ERR: names of the ERR_* bits and the access (if any).
+static void log_error_line(const LogEvt *evt, uint32_t sec, uint32_t us)
+{
+    static const struct { uint8_t bit; const char *name; } names[] = {
+        {ERR_LATE_DRIVE, "LATE_DRIVE"}, {ERR_LATE_EDGE, "LATE_EDGE"},
+        {ERR_LATE_SEL, "LATE_SEL"},     {ERR_RO_WRITE, "RO_WRITE"},
+    };
+    char   what[48] = "";
+    size_t n        = 0;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]) && n < sizeof(what); i++)
+        if (evt->data & names[i].bit)
+            n += snprintf(what + n, sizeof(what) - n, "%s%s", n ? "+" : "", names[i].name);
+
+    if (evt->flags & FL_NOACC)
+        log_line("[%5lu.%06lu] ERROR %s\n", (unsigned long)sec, (unsigned long)us, what);
+    else
+        log_line("[%5lu.%06lu] ERROR %s [%02X%02X] %c\n", (unsigned long)sec,
+                 (unsigned long)us, what,
+                 BUS_C64 ? (unsigned)(0xDEu + (evt->win ? 1u : 0u)) : WIN_PAGE[evt->win ? 1 : 0],
+                 evt->offset, (evt->flags & FL_WRITE) ? 'W' : 'R');
+}
+
+/*
+ * What the rate limit and the ring left out, at most once a second and only
+ * when something changed: accesses not logged (per class), accesses lost in
+ * a burst (Atari queue), errors not logged, events lost with the ring full,
+ * and, with BUS_TIMING_STATS, a new worst case for the time the read byte
+ * takes to reach the bus; Atari: a new worst case for the lateness of the
+ * PHI2 fall.
+ */
+static void log_report(void)
+{
+    static uint32_t t_last = 0, cut0[LOG_CLASSES], lost0 = 0, ecut0 = 0, drop0 = 0, dmax0 = 0,
+                    emax0 = 0;
+
+    const uint32_t now = millis();
+    if (now - t_last < 1000u)
+        return;
+
+    const uint32_t lost = __atomic_load_n(&log_lost, __ATOMIC_RELAXED);
+    const uint32_t ecut = __atomic_load_n(&err_cut, __ATOMIC_RELAXED);
+    const uint32_t drop = __atomic_load_n(&log_dropped, __ATOMIC_RELAXED);
+    const uint32_t dmax = __atomic_load_n(&drive_max, __ATOMIC_RELAXED);
+    const uint32_t emax = __atomic_load_n(&edge_max, __ATOMIC_RELAXED);
+    uint32_t       cut[LOG_CLASSES];
+    uint32_t       cut_all = 0;
+    for (int i = 0; i < LOG_CLASSES; i++)
+    {
+        cut[i] = __atomic_load_n(&log_cut[i], __ATOMIC_RELAXED);
+        cut_all += cut[i] - cut0[i];
+    }
+    if (!cut_all && lost == lost0 && ecut == ecut0 && drop == drop0 && dmax <= dmax0 &&
+        emax <= emax0)
+        return;                         // nothing new: look again next time
+
+    if (cut_all)
+        log_line("[6502_monitor] log rate limit: %lu accesses not logged "
+                 "(RAM %lu, regs %lu, latch %lu)\n",
+                 (unsigned long)cut_all,
+                 (unsigned long)(cut[LOG_CLS_RAM] - cut0[LOG_CLS_RAM]),
+                 (unsigned long)(cut[LOG_CLS_REG] - cut0[LOG_CLS_REG]),
+                 (unsigned long)(cut[LOG_CLS_LATCH] - cut0[LOG_CLS_LATCH]));
+    if (lost != lost0)
+        log_line("[6502_monitor] log rate limit: %lu accesses lost in a burst of consecutive "
+                 "accesses\n",
+                 (unsigned long)(lost - lost0));
+    if (ecut != ecut0)
+        log_line("[6502_monitor] log rate limit: %lu errors not logged\n",
+                 (unsigned long)(ecut - ecut0));
+    if (drop != drop0)
+        log_line("[6502_monitor] ERROR log ring full: %lu events lost\n",
+                 (unsigned long)(drop - drop0));
+#if BUS_TIMING_STATS
+    if (dmax > dmax0)
+        log_line("[6502_monitor] worst read drive latency %lu ns (deadline %u ns)\n",
+                 cycles_to_ns(dmax), (unsigned)BUS_RD_VALID_NS);
+#endif
+    if (emax > emax0)
+        log_line("[6502_monitor] worst PHI2 fall detected %lu ns after the predicted one\n",
+                 cycles_to_ns(emax));
+
+    t_last = now;
+    for (int i = 0; i < LOG_CLASSES; i++)
+        cut0[i] = cut[i];
+    lost0 = lost;
+    ecut0 = ecut;
+    drop0 = drop;
+    dmax0 = dmax;
+    emax0 = emax;
+}
+
 static void log_drain(void)
 {
-    static uint32_t dropped_seen = 0;
-
     uint32_t t = log_tail;
     while (t != __atomic_load_n(&log_head, __ATOMIC_ACQUIRE))
     {
@@ -1083,6 +1464,11 @@ static void log_drain(void)
         const uint64_t ts_us = ((((uint64_t)evt.cyc_hi) << 32) | evt.cyc_lo) / CPU_MHZ;
         const uint32_t sec   = (uint32_t)(ts_us / 1000000ULL);
         const uint32_t us    = (uint32_t)(ts_us % 1000000ULL);
+        if (evt.type == EVT_ERR)
+        {
+            log_error_line(&evt, sec, us);
+            continue;
+        }
         const uint8_t  w     = evt.win < WINDOWS ? evt.win : 0;
         const uint8_t  page  = BUS_C64 ? (uint8_t)(0xDEu + w) : WIN_PAGE[w];
         char           nbuf[32];
@@ -1112,13 +1498,7 @@ static void log_drain(void)
         }
     }
 
-    const uint32_t dropped = log_dropped;
-    if (dropped != dropped_seen)
-    {
-        log_line("[6502_monitor] log: %lu events dropped (ring full)\n",
-                 (unsigned long)(dropped - dropped_seen));
-        dropped_seen = dropped;
-    }
+    log_report();
 }
 
 static void LogTask(void *arg)
@@ -1158,6 +1538,11 @@ static void LogTask(void *arg)
              "log %u baud\n",
              (unsigned)BUS_ADDR_SETTLE_NS, (unsigned)BUS_WR_SAMPLE_NS, (unsigned)LOG_BAUD);
 #endif
+    log_line("[6502_monitor] Log rate limit: %u lines/s (burst %u; RAM window while > %u left, "
+             "registers > %u), errors %u lines/s (burst %u)%s\n",
+             (unsigned)LOG_RATE, (unsigned)LOG_BURST, (unsigned)LOG_RESERVE_RAM,
+             (unsigned)LOG_RESERVE_REG, (unsigned)LOG_ERR_RATE, (unsigned)LOG_ERR_BURST,
+             BUS_TIMING_STATS ? ", read drive timing ON" : "");
 
     bool fail_seen = false;
     for (;;)

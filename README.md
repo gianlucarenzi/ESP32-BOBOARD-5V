@@ -65,7 +65,7 @@ ESP32-BOBOARD-5V è una scheda breakout specializzata progettata per interfaccia
 - **Espansione RAM 256 KB compatibile GeoRAM per C64 (ambiente `c64`)**: la stessa scheda sulla porta di espansione: finestra RAM in IO1 $DE00–$DEFF, pagina in $DFFE e blocco da 16 KB in $DFFF (solo scrittura); /IO1 su J3 pin 12, /IO2 su J3 pin 11; 256 KB (16 blocchi, con ripiegamento degli indirizzi come una GeoRAM vera: circa 210 KB dalla DRAM e il resto dall'IRAM dell'ESP32)
 - **Nessuna ROM, nessun MPD / EXTSEL**: tutti i pin del bus sono ingressi, D0–D7 diventano uscite solo per rispondere a una lettura
 - **Dual-core**: Core 1 dedicato al bus (interrupt mascherati, decodifica durante PHI1), Core 0 stampa il log
-- **Log lock-free** (Core 1 → Core 0): ogni accesso alle due pagine e ogni cambio di latch, con timestamp in microsecondi
+- **Log lock-free** (Core 1 → Core 0): ogni accesso alle due pagine e ogni cambio di latch, con timestamp in microsecondi, entro un limite di frequenza (più il bus è carico, meno si scrive; gli errori sempre)
 
 ## 🔧 Specifiche Tecniche
 
@@ -306,7 +306,7 @@ monitor_rts = 0
 monitor_dtr = 0
 custom_efuse_vdd_sdio = 3.3V
 
-[env:nodemcu-32s]
+[env:atari]
 platform = espressif32@6.6.0
 board = nodemcu-32s
 framework = arduino
@@ -315,15 +315,15 @@ upload_speed = 921600
 board_build.f_cpu = 240000000
 
 [env:c64]                      ; Commodore 64, GeoRAM
-extends = env:nodemcu-32s
-build_flags = ${env:nodemcu-32s.build_flags} -D BUS_C64=1
+extends = env:atari
+build_flags = ${env:atari.build_flags} -D BUS_C64=1
 ```
 
 Il modulo si programma **sempre scollegato dall'Atari o dal C64**, collegato solo al PC.  Prima di ogni upload `efuse_vdd_sdio.py` verifica gli efuse VDD_SDIO e, se sono vergini, li programma a 3,3 V (**irreversibile**), così GPIO12 non viene più letto al reset.
 
 3. **Compilazione e upload**:
 ```bash
-pio run -e nodemcu-32s --target upload   # Atari
+pio run -e atari --target upload         # Atari
 pio run -e c64 --target upload           # Commodore 64 (GeoRAM)
 pio device monitor
 ```
@@ -354,12 +354,15 @@ Il formato è `[secondi.microsecondi]`:
 [6502_monitor] <n> banks x 256 bytes = <k> KB, <b> heap blocks, <h> bytes of heap left
 [6502_monitor] RAM window $D500-$D5FF; count $D1FB-$D1FC, bank $D1FD-$D1FE, select $D1FF
 [6502_monitor] Bus loop on Core 1 (settle 200 ns, write sample 120 ns), log 115200 baud
+[6502_monitor] Log rate limit: 50 lines/s (burst 64; RAM window while > 16 left, registers > 4), errors 10 lines/s (burst 16)
 [    1.234567] [D1FF - PBI_SELECT          ] W $80  SELECTED
 [    1.234601] [D1FD - BANK_SELECT_L       ] W $03  SEL
 [    1.234620] [D1FE - BANK_SELECT_H       ] W $01  SEL
 [    1.234640] [D505 - RAM bank $0103 +$05 ] W $AA  SEL
 [    1.234680] [D505 - RAM bank $0103 +$05 ] R $AA  SEL DRV
 [    1.300000] [D105 - RESERVED            ] R $FF  SEL
+[6502_monitor] log rate limit: 18234 accesses not logged (RAM 18200, regs 34, latch 0)
+[    5.000123] ERROR RO_WRITE [D1FB] W
 ```
 
 - `PBI_SELECT` — scrittura del latch e nuovo stato: `SELECTED` / `DESELECTED`
@@ -367,6 +370,8 @@ Il formato è `[secondi.microsecondi]`:
 - Gli offset sono mostrati come `RAM bank $bbbb +$oo`, `BANK_COUNT_L/H`, `BANK_SELECT_L/H`, `PBI_SELECT` o `RESERVED`; i numeri di banchi nell'esempio sono indicativi
 - Il timestamp viene dal contatore di cicli del Core 1 (CCOUNT esteso a 64 bit)
 - Ogni riga è una sola `Serial.write()`: le righe non si mescolano mai; gli eventi persi quando il ring è pieno vengono contati
+- **Limite di frequenza** (`-D LOG_RATE=50` righe/s a regime, `-D LOG_BURST=64` in una volta): più il bus è carico, meno si scrive, così il Core 0 tocca meno la UART (e il bus APB da cui il Core 1 legge i GPIO). Con poco traffico si scrive tutto; in un flusso cede prima la finestra RAM, poi i registri, poi le scritture sul latch. Quel che viene tralasciato è contato: `log rate limit: N accesses not logged (RAM x, regs y, latch z)`, al massimo una riga al secondo
+- Gli **errori** hanno un secchiello a parte (`-D LOG_ERR_RATE=10` righe/s, burst 16): il traffico non li può scalzare. `ERROR LATE_EDGE` (discesa di PHI2 rilevata oltre `BUS_LATE_EDGE_NS`, 100 ns, dopo quella prevista), `ERROR LATE_SEL [D5FF] R` (select visto solo al fronte di salita di PHI2), `ERROR RO_WRITE [D1FB] W` (scrittura sul conteggio o su un offset riservato da selezionato), `ERROR log ring full`. Con `-D BUS_TIMING_STATS=1` anche `ERROR LATE_DRIVE` (byte di lettura sul bus dopo `BUS_RD_VALID_NS`) e la riga `worst read drive latency`: spento di default, la misura costa istruzioni sul percorso che misura
 - Debug in sola lettura anche su J4: GND (pin 1) e TX0 (pin 3, 3,3 V); RX0 (pin 2) va lasciato scollegato
 
 ## 📈 Diagrammi di Flusso
@@ -394,7 +399,7 @@ Il formato è `[secondi.microsecondi]`:
 
 ### Diagramma Temporale Bus 6502
 
-Ciclo di bus Atari visto dal firmware `nodemcu-32s` (ns dalla discesa di PHI2; generato da [`docs/timing.py`](firmware/6502_monitor/docs/timing.py)):
+Ciclo di bus Atari visto dal firmware `atari` (ns dalla discesa di PHI2; generato da [`docs/timing.py`](firmware/6502_monitor/docs/timing.py)):
 
 ![Diagramma temporale](firmware/6502_monitor/docs/timing_atari.svg)
 
@@ -413,7 +418,7 @@ Ciclo di bus Atari visto dal firmware `nodemcu-32s` (ns dalla discesa di PHI2; g
 ESP32-BOBOARD-5V/
 ├── 📁 firmware/
 │   └── 📁 6502_monitor/
-│       ├── 📄 platformio.ini          # Configurazione PlatformIO (ambienti nodemcu-32s / Atari e c64 / C64)
+│       ├── 📄 platformio.ini          # Configurazione PlatformIO (ambienti atari e c64)
 │       ├── 📄 efuse_vdd_sdio.py       # Controllo/programmazione efuse VDD_SDIO prima di ogni upload
 │       ├── 📁 src/
 │       │   └── 📄 main.cpp            # Firmware ESP32 (RAM a banchi PBI/CCTL + monitor)

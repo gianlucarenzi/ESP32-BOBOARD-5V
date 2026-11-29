@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Timing diagram of one Atari bus cycle as seen by the nodemcu-32s firmware:
+"""Timing diagram of one Atari bus cycle as seen by the atari firmware:
 waveforms of PHI2, address, selects and data, with the ESP32 sample points.
 Writes timing_atari.svg.  Times in ns from the PHI2 falling edge (NTSC,
 559 ns cycle); the firmware values are BUS_ADDR_SETTLE_NS = 200 and
@@ -88,7 +88,7 @@ o.append('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpace
          'patternTransform="rotate(45)"><rect width="6" height="6" fill="#f2f2f2"/>'
          '<line x1="0" y1="0" x2="0" y2="6" stroke="#bbb" stroke-width="2"/></pattern></defs>')
 o.append(f'<rect width="{W}" height="{H}" fill="#ffffff"/>')
-text(W / 2, 34, "Atari bus cycle, 6502_monitor firmware (env nodemcu-32s)", 20, "middle", "#000", "bold")
+text(W / 2, 34, "Atari bus cycle, 6502_monitor firmware (env atari)", 20, "middle", "#000", "bold")
 text(W / 2, 58, "ns from the PHI2 falling edge, NTSC 559 ns cycle; read = the device answers, write = the 6502 writes", 12, "middle", "#555")
 
 # time grid

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1312" height="1026" viewBox="0 0 1312 1026" font-family="DejaVu Sans, Arial, sans-serif">
 <rect width="1312" height="1026" fill="#ffffff"/>
-<text x="656.0" y="36" font-size="22" font-weight="bold" text-anchor="middle">6502_monitor - Atari 130XE wiring, breadboard view (env nodemcu-32s)</text>
+<text x="656.0" y="36" font-size="22" font-weight="bold" text-anchor="middle">6502_monitor - Atari 130XE wiring, breadboard view (env atari)</text>
 <text x="656.0" y="60" font-size="13" fill="#555" text-anchor="middle">J3 of the ESP32-BOBOARD-5V to the cartridge slot (~CCTL, bus) and the ECI (~D1XX)</text>
 <rect x="56" y="94" width="1192" height="240" rx="10" fill="#000" opacity="0.18"/>
 <rect x="52" y="90" width="1192" height="240" rx="10" fill="#1d6b3c" stroke="#0f4626" stroke-width="2"/>

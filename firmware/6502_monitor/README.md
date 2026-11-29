@@ -5,7 +5,7 @@ ESP32 firmware for the ESP32-BOBOARD-5V.  On the Atari 130XE it behaves as a
 with the PORTB extended memory), with fixed roles: the PBI page
 `$D1xx` holds the registers, the CCTL page `$D500-$D5FF` is a 256-byte window
 on the RAM.  Every access to both pages is logged over a lock-free ring
-buffer.
+buffer, up to a rate limit.
 
 ## Features
 - **Two pages**, selected by the Atari MMU / PLA (on a C64 the same two
@@ -59,8 +59,31 @@ buffer.
   `SEL` = device selected, `DRV` = byte driven by the device, `-` =
   deselected (the logged byte is whatever was on the bus).
   Timestamps come from the Core 1 cycle counter (CCOUNT extended to 64 bit),
-  in µs since the bus loop started.  Events are dropped and counted when the
-  1024-entry ring is full: a block copy through the window easily fills it.
+  in µs since the bus loop started.
+- **Log rate limit:** `LOG_RATE` lines/s sustained (default 50), `LOG_BURST`
+  at once (64).  The busier the bus, the less is logged, so that Core 0
+  touches the UART, and the APB bus Core 1 reads `GPIO.in` from, less.  A
+  token bucket with reserves: the RAM window (`LOG_RESERVE_RAM`, 16) gives
+  way first, then the registers (`LOG_RESERVE_REG`, 4), then latch writes.
+  The decision is not taken in the cycle that serves the access: the Atari
+  loop queues up to 4 accesses and works through them one step per idle bus
+  cycle, so the cycles that serve an access do no extra work (the PHI1 log
+  step before the address decode is shorter than it was).  Back-to-back
+  accesses (code running from the window) can overrun the queue.  What is
+  left out is counted and reported at most once a second (`log rate limit:
+  N accesses not logged (RAM x, regs y, latch z)`, `... lost in a burst of
+  consecutive accesses`).
+- **Errors** (`ERROR ...` lines, own bucket: `LOG_ERR_RATE` 10 lines/s, burst
+  16, never pushed out by traffic): `LATE_EDGE` (PHI2 fall detected more than
+  `BUS_LATE_EDGE_NS` = 100 ns after the predicted one; the report line gives
+  the worst case), `LATE_SEL` (select seen only at the PHI2 rise), `RO_WRITE`
+  (write to `$D1FB-$D1FC` or `$D100-$D1FA` while selected), `log ring full`.
+  `-D BUS_TIMING_STATS=1` adds `LATE_DRIVE` (the read byte reached the bus
+  after `BUS_RD_VALID_NS`: 459 ns after PHI2 falls on the Atari, 389 ns after
+  it rises on the C64) and a `worst read drive latency` line; off by
+  default, because the measurement adds a dozen instructions to the path it
+  measures.  Events are dropped and counted when the 1024-entry ring is
+  full.
 - **Bus loop:** IRAM-resident `MonitorTask` owns Core 1 (interrupts masked,
   interrupt watchdog disabled, no FreeRTOS calls).  `~D1XX` is not
   PHI2-qualified, so A0-A7, R/W and the page selects are decoded during PHI1
@@ -163,14 +186,14 @@ This project uses **PlatformIO**.
 - Tool: `clang-format`.
 
 ### Configuration
-Two build environments: `nodemcu-32s` (Atari) and `c64` (GeoRAM, see
+Two build environments: `atari` and `c64` (GeoRAM, see
 above).  Bus timing can be
 tuned with `-D BUS_ADDR_SETTLE_NS=...`, `-D BUS_WR_SAMPLE_NS=...` and
 `-D BUS_PHI2_HIGH_MAX_NS=...` after measuring the real bus.
 
 Build and flash:
 ```sh
-pio run -e nodemcu-32s --target upload
+pio run -e atari --target upload
 ```
 
 **Programming rule:** the ESP32 module is always programmed on its own,

@@ -14,8 +14,9 @@ The ESP32 behaves as a banked RAM expansion on the Atari 130XE bus (on the
   from the free ESP32 DRAM heap at boot (estimated 200–230 KB, printed at
   boot)
 - never drives the bus when deselected; no ROM, no **MPD**, no **EXTSEL**
-- logs every access to both pages with microsecond timestamps via a
-  lock-free ring buffer (Core 1 → Core 0)
+- logs the accesses to both pages with microsecond timestamps via a
+  lock-free ring buffer (Core 1 → Core 0), up to a rate limit (the busier the
+  bus, the less is logged; errors always)
 
 The `c64` build turns the same board into a GeoRAM for the Commodore 64
 expansion port (/IO1 on J3 pin 12, /IO2 on J3 pin 11): see
