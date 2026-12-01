@@ -215,6 +215,10 @@ Vista breadboard, stile Fritzing:
 
 ![Breadboard Atari](firmware/6502_monitor/docs/breadboard_atari.svg)
 
+Lo stesso collegamento con le schede breakout [`CART-Breakout`](https://github.com/gianlucarenzi/CART-Breakout) ed [`ECI-Breakout`](https://github.com/gianlucarenzi/ECI-Breakout) dello stesso albero (infilate nello slot cartuccia e nello slot ECI, 23 cavetti Dupont femmina-femmina da J3 ai loro pin header):
+
+![Breadboard Atari con le breakout](firmware/6502_monitor/docs/breakout_atari.svg)
+
 I banchi da 256 byte vengono allocati all'avvio dall'heap DRAM libero dell'ESP32 (meno 24 KB di riserva per il sistema).  Indirizzo lineare: banco = indirizzo >> 8, offset = indirizzo & $FF.  All'accensione: non selezionato, banco 0, RAM a `$00`; il dispositivo non vede il RESET dell'Atari e mantiene lo stato, la RAM non si conserva al reset dell'ESP32.  Senza ROM la scansione PBI dell'OS non trova la firma a $D803 / $D80B e salta il dispositivo: i programmi lo selezionano direttamente scrivendo `$80` in $D1FF; la scansione scrive `$80` e poi `$00` in $D1FF, quindi il dispositivo resta deselezionato.
 
 #### 3. Commodore 64: espansione RAM 256 KB compatibile GeoRAM (ambiente `c64`)

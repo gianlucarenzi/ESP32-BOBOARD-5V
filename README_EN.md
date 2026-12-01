@@ -215,6 +215,10 @@ Breadboard view, Fritzing style:
 
 ![Atari breadboard](firmware/6502_monitor/docs/breadboard_atari.svg)
 
+The same wiring with the [`CART-Breakout`](https://github.com/gianlucarenzi/CART-Breakout) and [`ECI-Breakout`](https://github.com/gianlucarenzi/ECI-Breakout) boards of the same tree (plugged into the cartridge slot and the ECI slot, 23 female-female Dupont wires from J3 to their pin headers):
+
+![Atari breadboard with the breakout boards](firmware/6502_monitor/docs/breakout_atari.svg)
+
 The 256-byte banks are allocated at boot from the free ESP32 DRAM heap (minus 24 KB kept for the system).  Linear address: bank = address >> 8, offset = address & $FF.  Power-up: deselected, bank 0, RAM `$00`; the device does not see the Atari RESET and keeps its state, the RAM is not kept across an ESP32 reset.  Without a ROM the OS PBI scan finds no signature at $D803 / $D80B and skips the device: programs select it directly by writing `$80` to $D1FF; the scan writes `$80` then `$00` to $D1FF, so the device ends deselected.
 
 #### 3. Commodore 64: 256 KB GeoRAM-Compatible RAM Expansion (`c64` env)
